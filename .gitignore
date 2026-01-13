@@ -24,3 +24,4 @@ submissions/
 .cache/
 ._pycache_/
 .idea/
+.clangd/
