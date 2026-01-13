@@ -99,7 +99,7 @@ push_off(void)
 void
 pop_off(void)
 {
-  struct cpu *c = mycpu();
+  struct cpu *c = mycpu();//必须关中断
   if(intr_get())
     panic("pop_off - interruptible");
   if(c->noff < 1)
