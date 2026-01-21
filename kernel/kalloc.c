@@ -20,7 +20,7 @@ struct run {
 
 struct {
   struct spinlock lock;
-  struct run *freelist;
+  struct run *freelist; // 记录空闲页面链表
 } kmem;
 
 void
@@ -33,6 +33,7 @@ kinit()
 void
 freerange(void *pa_start, void *pa_end)
 {
+  // 因为char是字节为单位的，故用char*进行地址计算
   char *p;
   p = (char*)PGROUNDUP((uint64)pa_start);
   for(; p + PGSIZE <= (char*)pa_end; p += PGSIZE)
@@ -57,7 +58,7 @@ kfree(void *pa)
   r = (struct run*)pa;
 
   acquire(&kmem.lock);
-  r->next = kmem.freelist;
+  r->next = kmem.freelist; // 空闲页面头插
   kmem.freelist = r;
   release(&kmem.lock);
 }
@@ -79,4 +80,16 @@ kalloc(void)
   if(r)
     memset((char*)r, 5, PGSIZE); // fill with junk
   return (void*)r;
+}
+
+// 计算空闲的内存字节数
+void axisz_freebytes(uint64 *dst){
+  *dst = 0;
+  struct run *p = kmem.freelist;
+  acquire(&kmem.lock);//get lock
+  while(p){
+    (*dst)+=PGSIZE;
+    p = p->next;
+  }
+  release(&kmem.lock);
 }

@@ -1,4 +1,5 @@
 // Mutual exclusion lock.
+// 自旋锁spin lock
 struct spinlock {
   uint locked;       // Is the lock held?
 

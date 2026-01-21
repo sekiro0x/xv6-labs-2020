@@ -29,6 +29,8 @@ uservec:
         csrrw a0, sscratch, a0
 
         # save the user registers in TRAPFRAME
+        # sd 是 store doubleword 的指令，用于将寄存器中的双字数据存储到内存中。
+        # ra 是返回地址寄存器，用于存储函数调用返回时的地址。
         sd ra, 40(a0)
         sd sp, 48(a0)
         sd gp, 56(a0)
@@ -61,10 +63,14 @@ uservec:
         sd t6, 280(a0)
 
 	# save the user a0 in p->trapframe->a0
+        # csrr 是 read CSR 的指令，用于从 CSR 寄存器中读取数据。
+        # sscratch 是一个特殊的 CSR 寄存器，用于存储用户空间的 a0。
         csrr t0, sscratch
         sd t0, 112(a0)
 
         # restore kernel stack pointer from p->trapframe->kernel_sp
+        # ld 是 load doubleword 的指令，用于从内存中加载双字数据到寄存器中。
+        # sp 是栈指针寄存器，用于存储栈顶地址。
         ld sp, 8(a0)
 
         # make tp hold the current hartid, from p->trapframe->kernel_hartid

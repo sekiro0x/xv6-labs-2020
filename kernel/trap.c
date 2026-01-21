@@ -38,32 +38,47 @@ usertrap(void)
 {
   int which_dev = 0;
 
+  // r_sstatus() 是 read CSR sstatus 的指令，用于从 sstatus CSR 寄存器中读取数据。
+  // SSTATUS_SPP 是 sstatus 寄存器中的位，用于表示当前特权模式是否为用户模式。
+  // 如果当前特权模式不是用户模式，就会触发 panic 错误。
+  // 0 表示用户模式，1 表示内核模式。
   if((r_sstatus() & SSTATUS_SPP) != 0)
     panic("usertrap: not from user mode");
 
   // send interrupts and exceptions to kerneltrap(),
   // since we're now in the kernel.
+  // 写入 kernelvec 到 stvec CSR 寄存器中，用于处理异常和中断。
   w_stvec((uint64)kernelvec);
 
   struct proc *p = myproc();
   
   // save user program counter.
+  // 保存用户程序计数器到 trapframe 中，用于在异常处理完成后返回用户空间。
   p->trapframe->epc = r_sepc();
   
+  // 8 表示系统调用异常。
+  // r_scause() 是 read CSR scause 的指令，用于从 scause CSR 寄存器中读取数据。
+  // 如果异常原因是系统调用，就会触发系统调用处理。
   if(r_scause() == 8){
     // system call
 
+    // 如果进程已经被kill
     if(p->killed)
       exit(-1);
 
     // sepc points to the ecall instruction,
     // but we want to return to the next instruction.
+    // 所以这里将 epc 增加 4，跳过 ecall 指令。
+    // RISCV 指令集架构中，ecall 指令的机器码是 0x00000073。
+    // 所以这里将 epc 增加 4，跳过 ecall 指令。RISV架构指令是定长的
     p->trapframe->epc += 4;
 
     // an interrupt will change sstatus &c registers,
     // so don't enable until done with those registers.
+    // 开中断 
     intr_on();
 
+    // 进行系统调用
     syscall();
   } else if((which_dev = devintr()) != 0){
     // ok
@@ -80,6 +95,7 @@ usertrap(void)
   if(which_dev == 2)
     yield();
 
+  // return to user space
   usertrapret();
 }
 

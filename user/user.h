@@ -23,6 +23,10 @@ int getpid(void);
 char* sbrk(int);
 int sleep(int);
 int uptime(void);
+int trace(int); //用户态程序可以找到trace系统调用的跳板入口程序
+// sysinfo的向前声明，用户层不用知道sysinfo的内部字段
+struct sysinfo;
+int sysinfo(struct sysinfo*);
 
 // ulib.c
 int stat(const char*, struct stat*);

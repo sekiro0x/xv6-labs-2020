@@ -85,21 +85,28 @@ holding(struct spinlock *lk)
 // it takes two pop_off()s to undo two push_off()s.  Also, if interrupts
 // are initially off, then push_off, pop_off leaves them off.
 
+// 关闭中断，防止在临界区执行时被中断
 void
 push_off(void)
 {
+  //获取当前中断状态
   int old = intr_get();
 
+  // 关闭中断，防止在临界区执行时被中断
   intr_off();
+  // 如果当前嵌套层数为0，说明之前没有开启中断，将当前中断状态保存到 intena 中
   if(mycpu()->noff == 0)
+    // intena 是一个标志位，用于保存之前的中断状态
     mycpu()->intena = old;
   mycpu()->noff += 1;
 }
 
+// 开启中断，恢复之前的中断状态
 void
 pop_off(void)
 {
   struct cpu *c = mycpu();
+  //如果中断已经开启，则不需要开启中断
   if(intr_get())
     panic("pop_off - interruptible");
   if(c->noff < 1)

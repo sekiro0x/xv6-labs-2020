@@ -28,6 +28,14 @@ struct cpu {
 
 extern struct cpu cpus[NCPU];
 
+// trampoline 跳板代码，在用户空间和和内核空间都映射的代码段，用于安全切换
+// 当用户空间程序需要切换到内核空间时，会跳转到 trampoline 代码段，
+// 然后在 trampoline 代码段中切换到内核空间，执行内核代码，
+// 最后再跳转到用户空间程序的 trapframe 中继续执行。
+// sscratch RISC-V 特有的寄存器，用于陷阱处理
+// kernel_sp 内核栈指针，kernel_hartid 内核硬件线程ID，kernel_satp 内核页表指针,
+// callee-saved registers: 被调用者保存的寄存器，调用函数时需要保存和恢复的寄存器
+
 // per-process data for the trap handling code in trampoline.S.
 // sits in a page by itself just under the trampoline page in the
 // user page table. not specially mapped in the kernel page table.
@@ -56,10 +64,10 @@ struct trapframe {
   /*  88 */ uint64 t2;
   /*  96 */ uint64 s0;
   /* 104 */ uint64 s1;
-  /* 112 */ uint64 a0;
+  /* 112 */ uint64 a0; //a0存储系统调用返回值,也是系统调用的第一个参数
   /* 120 */ uint64 a1;
-  /* 128 */ uint64 a2;
-  /* 136 */ uint64 a3;
+  /* 128 */ uint64 a2; 
+  /* 136 */ uint64 a3; 
   /* 144 */ uint64 a4;
   /* 152 */ uint64 a5;
   /* 160 */ uint64 a6;
@@ -80,6 +88,11 @@ struct trapframe {
   /* 280 */ uint64 t6;
 };
 
+// UNUSED 进程未使用,未分配结构体
+// SLEEPING 进程阻塞
+// RUNNABLE 进程可运行
+// RUNNING 进程正在运行
+// ZOMBIE 僵尸进程, 父进程还未回收子进程的资源
 enum procstate { UNUSED, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
 
 // Per-process state
@@ -103,4 +116,5 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+  uint64 axisz_syscall_trace;  // 存储进程的系统调用跟踪掩码，每一位指明哪些系统调用需要被追踪
 };

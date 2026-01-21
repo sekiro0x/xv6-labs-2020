@@ -323,6 +323,8 @@ sfence_vma()
 #define PGSIZE 4096 // bytes per page
 #define PGSHIFT 12  // bits of offset within a page
 
+// round up to nearest multiple of PGSIZE
+// e.g. PGROUNDUP(1) = 1, PGROUNDUP(1023) = 1024, PGROUNDUP(1024) = 1024
 #define PGROUNDUP(sz)  (((sz)+PGSIZE-1) & ~(PGSIZE-1))
 #define PGROUNDDOWN(a) (((a)) & ~(PGSIZE-1))
 
