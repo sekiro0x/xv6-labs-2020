@@ -29,6 +29,7 @@ int main(int argc, char *argv[]) {
     nargv[i - 2] = argv[i];
   }
   // exec 的参数是包含命令和该命令所需参数的数组
+  // exec 是调用fork，在子进程中执行命令
   exec(nargv[0], nargv);
   exit(0);
 }

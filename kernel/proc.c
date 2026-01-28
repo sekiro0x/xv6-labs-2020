@@ -646,6 +646,7 @@ void procdump(void) {
 void axisz_process_count(uint64 *dst) {
   *dst = 0;
   struct proc *p = proc;
+  // 涉及越界访问，但在C语言中是合法的，因为数组 proc 是静态分配的，大小为 NPROC
   for (; p < &proc[NPROC]; p++) {
     if (p->state != UNUSED) {
       (*dst)++;
