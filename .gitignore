@@ -23,3 +23,5 @@ submissions/
 .cache/
 .clangd/
 .vscode/
+compile_commands.json
+time.txt
