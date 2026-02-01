@@ -37,6 +37,8 @@ procinit(void)
       char *pa = kalloc();
       if(pa == 0)
         panic("kalloc");
+      // p - proc 是 proc 数组的偏移量，用于计算进程的内核栈地址,一个进程需要
+      // 分配两页，一页用作内核栈，一页用作guard page
       uint64 va = KSTACK((int) (p - proc));
       kvmmap(va, (uint64)pa, PGSIZE, PTE_R | PTE_W);
       p->kstack = va;
@@ -483,9 +485,14 @@ scheduler(void)
       }
       release(&p->lock);
     }
+    // 如果LAB_FS未定义，则编译后续代码块
+    // 调度器的空闲处理
 #if !defined (LAB_FS)
+    // 如果没有找到可以运行的进程
     if(found == 0) {
       intr_on();
+      // 没有可运行的进程，进入低功耗状态
+      // wfi: wait for interrupt 避免在没有进程可以运行时空转
       asm volatile("wfi");
     }
 #else

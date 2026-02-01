@@ -107,6 +107,8 @@ memmove(void *vdst, const void *vsrc, int n)
     while(n-- > 0)
       *dst++ = *src++;
   } else {
+    // 处理重叠内存区域的情况
+    // 从后往前复制，确保不会覆盖未复制的部分 
     dst += n;
     src += n;
     while(n-- > 0)

@@ -182,6 +182,9 @@ w_mtvec(uint64 x)
 }
 
 // use riscv's sv39 page table scheme.
+// SATP 寄存器60-63位表示模式位8L<<60表示模式值设置为8，即使用39位虚拟地址的分页模式
+// 9+9+9+12=39
+//SATP 寄存器0-59位存放根页表的物理页「页框」号，页框号仅44bit
 #define SATP_SV39 (8L << 60)
 
 #define MAKE_SATP(pagetable) (SATP_SV39 | (((uint64)pagetable) >> 12))
@@ -323,6 +326,9 @@ sfence_vma()
 #define PGSIZE 4096 // bytes per page
 #define PGSHIFT 12  // bits of offset within a page
 
+// 运算逻辑：将 sz 向上取整到最近的 PGSIZE 倍数
+//~(PGSIZE-1) 表示将 sz 对 PGSIZE 取反，再与 sz 进行按位与操作
+// 效果：将 sz 向上取整到最近的 PGSIZE 倍数
 #define PGROUNDUP(sz)  (((sz)+PGSIZE-1) & ~(PGSIZE-1))
 #define PGROUNDDOWN(a) (((a)) & ~(PGSIZE-1))
 
@@ -335,6 +341,7 @@ sfence_vma()
 // shift a physical address to the right place for a PTE.
 #define PA2PTE(pa) ((((uint64)pa) >> 12) << 10)
 
+// 将页框号与页内偏移拼接，得到物理地址
 #define PTE2PA(pte) (((pte) >> 10) << 12)
 
 #define PTE_FLAGS(pte) ((pte) & 0x3FF)
@@ -342,6 +349,9 @@ sfence_vma()
 // extract the three 9-bit page table indices from a virtual address.
 #define PXMASK          0x1FF // 9 bits
 #define PXSHIFT(level)  (PGSHIFT+(9*(level)))
+//计算逻辑：
+// 1. 先将 va 右移 PXSHIFT(level) 位，得到第 level 级页表的索引
+// 2. 与 PXMASK 进行按位与操作，保留低 9 位，即第 level 级页表的索引
 #define PX(level, va) ((((uint64) (va)) >> PXSHIFT(level)) & PXMASK)
 
 // one beyond the highest possible virtual address.

@@ -56,6 +56,7 @@ kfree(void *pa)
 
   r = (struct run*)pa;
 
+  // 将释放的页面挂入空闲页链表
   acquire(&kmem.lock);
   r->next = kmem.freelist;
   kmem.freelist = r;
