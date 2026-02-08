@@ -22,43 +22,67 @@ extern char trampoline[]; // trampoline.S
  * create a direct-map page table for the kernel.
  * 只有内核页表才是与物理地址直接映射x==x
  */
-void
-kvminit()
-{
+void kvminit() {
   // 分配一页内存作为页表，根页表
-  kernel_pagetable = (pagetable_t) kalloc();
-  // 清空页表，将所有 PTE（page table entry） 设为 0
-  memset(kernel_pagetable, 0, PGSIZE);
+  kernel_pagetable = axisz_kvinit_newpgtbl();
 
+  // CLINT只在内核启动时需要使用，故进程的内核页面不需要该映射
+  // perm为 PTE_R | PTE_W，即读写权限
+  // 映射 CLINT 到物理地址 CLINT，大小为 0x10000
+  kvmmap(kernel_pagetable, CLINT, CLINT, 0x10000, PTE_R | PTE_W);
+}
+
+//=============================lab3 task2==============================
+// 为每个进程分配一个内核级别页表，并处理号相关映射
+pagetable_t axisz_kvinit_newpgtbl() {
+  pagetable_t pgtbl = (pagetable_t) kalloc(); // 分配内核根页表
+   // 清空页表，将所有 PTE（page table entry） 设为 0
+  memset(pgtbl,0,PGSIZE);
+  axisz_kvmap_map_pgtbl(pgtbl);
+  return pgtbl;
+}
+
+void axisz_kvmap_map_pgtbl(pagetable_t pgtbl){
   // uart registers
   // perm为 PTE_R | PTE_W，即读写权限
   // 映射 UART0 到物理地址 UART0，大小为 PGSIZE
-  kvmmap(UART0, UART0, PGSIZE, PTE_R | PTE_W);
+  kvmmap(pgtbl,UART0, UART0, PGSIZE, PTE_R | PTE_W);
 
   // virtio mmio disk interface
-  kvmmap(VIRTIO0, VIRTIO0, PGSIZE, PTE_R | PTE_W);
+  kvmmap(pgtbl,VIRTIO0, VIRTIO0, PGSIZE, PTE_R | PTE_W);
 
-  // CLINT
-  // perm为 PTE_R | PTE_W，即读写权限
-  // 映射 CLINT 到物理地址 CLINT，大小为 0x10000
-  kvmmap(CLINT, CLINT, 0x10000, PTE_R | PTE_W);
-
+  
   // PLIC
-  kvmmap(PLIC, PLIC, 0x400000, PTE_R | PTE_W);
+  kvmmap(pgtbl, PLIC, PLIC, 0x400000, PTE_R | PTE_W);
 
   // map kernel text executable and read-only.
   // 映射内核代码，从 KERNBASE 开始，大小为 etext-KERNBASE，etext 为内核代码结束地址
-  kvmmap(KERNBASE, KERNBASE, (uint64)etext-KERNBASE, PTE_R | PTE_X);
+  kvmmap(pgtbl, KERNBASE, KERNBASE, (uint64)etext-KERNBASE, PTE_R | PTE_X);
 
   // map kernel data and the physical RAM we'll make use of.
   // 映射内核数据，从 etext 开始，大小为 PHYSTOP-etext
-  kvmmap((uint64)etext, (uint64)etext, PHYSTOP-(uint64)etext, PTE_R | PTE_W);
+  kvmmap(pgtbl, (uint64)etext, (uint64)etext, PHYSTOP-(uint64)etext, PTE_R | PTE_W);
 
   // map the trampoline for trap entry/exit to
   // the highest virtual address in the kernel.
   // 映射蹦床页，用于 trap 进入和退出用户空间
   // 映射地址 TRAMPOLINE，大小为 PGSIZE，权限为 PTE_R | PTE_X
-  kvmmap(TRAMPOLINE, (uint64)trampoline, PGSIZE, PTE_R | PTE_X);
+  kvmmap(pgtbl, TRAMPOLINE, (uint64)trampoline, PGSIZE, PTE_R | PTE_X);
+
+}
+
+
+//递归释放内核页面的页表所占用的物理页面空间，但是不释放叶子页『即存放数据的页面』
+void axisz_free_kernelpgtbl(pagetable_t pagetable) {
+  for (int i = 0; i < 512; i++) {
+    pte_t pte = pagetable[i];
+    uint64 child = PTE2PA(pte);
+    if ((pte & PTE_V) && (pte & (PTE_R | PTE_W | PTE_X)) == 0) {
+      axisz_free_kernelpgtbl((pagetable_t)child); // 递归释放页表
+      pagetable[i] = 0;
+    }
+  }
+  kfree((void *)pagetable); // 释放当级页表所占用的空间
 }
 
 // Switch h/w page table register to the kernel's page table,
@@ -146,9 +170,10 @@ walkaddr(pagetable_t pagetable, uint64 va)
 // only used when booting.
 // does not flush TLB or enable paging.
 void
-kvmmap(uint64 va, uint64 pa, uint64 sz, int perm)
+kvmmap(pagetable_t pagetable,uint64 va, uint64 pa, uint64 sz, int perm)
 {
-  if(mappages(kernel_pagetable, va, sz, pa, perm) != 0)
+  // lab3/task2 添加参数pagetable用于可以给进程的内核页也可以使用映射
+  if(mappages(pagetable, va, sz, pa, perm) != 0)
     panic("kvmmap");
 }
 
@@ -156,15 +181,16 @@ kvmmap(uint64 va, uint64 pa, uint64 sz, int perm)
 // a physical address. only needed for
 // addresses on the stack.
 // assumes va is page aligned.
+// 内核中的虚拟地址转换为物理地址
 uint64
-kvmpa(uint64 va)
+kvmpa(pagetable_t pagetable, uint64 va)
 {
   uint64 off = va % PGSIZE; // 偏移量，va 对 PGSIZE 取模得到
   pte_t *pte;
   uint64 pa;
   
   // 调用 walk 函数获取 va 对应的页表项 pte
-  pte = walk(kernel_pagetable, va, 0);
+  pte = walk(pagetable, va, 0);
   if(pte == 0)
     panic("kvmpa");
   if((*pte & PTE_V) == 0)
@@ -203,6 +229,9 @@ mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
     if(a == last)
       break;
     // 虚拟页和物理页地址分别增加 PGSIZE，处理下一页
+    // TODO：疑问：分页这里为什么能保证物理地址连续？
+    // 回答：因为分页是按页大小对齐的，所以物理地址也会按页大小对齐
+    // 所以物理地址连续的前提是虚拟地址连续？
     a += PGSIZE;
     pa += PGSIZE;
   }
@@ -228,8 +257,7 @@ uvmunmap(pagetable_t pagetable, uint64 va, uint64 npages, int do_free)
       panic("uvmunmap: walk");
     if((*pte & PTE_V) == 0)
       panic("uvmunmap: not mapped");
-    //TODO: 什么是叶子页表项
-    if(PTE_FLAGS(*pte) == PTE_V) // 若只有有效位，说明是叶子页表项，不能解除映射
+    if(PTE_FLAGS(*pte) == PTE_V) // 若只有有效位,说明不是叶子表项，即不指向数据页，故不能解除映射
       panic("uvmunmap: not a leaf");
     if(do_free){
       uint64 pa = PTE2PA(*pte);
@@ -355,6 +383,7 @@ void
 uvmfree(pagetable_t pagetable, uint64 sz)
 {
   if(sz > 0)
+    //解除数据页的映射，然后释放数据页的页表空间
     uvmunmap(pagetable, 0, PGROUNDUP(sz)/PGSIZE, 1);
   // 递归释放页表页
   freewalk(pagetable);
@@ -448,7 +477,7 @@ copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
 int
 copyin(pagetable_t pagetable, char *dst, uint64 srcva, uint64 len)
 {
-  uint64 n, va0, pa0;
+  /* uint64 n, va0, pa0;
 
   while(len > 0){
     va0 = PGROUNDDOWN(srcva);
@@ -464,7 +493,8 @@ copyin(pagetable_t pagetable, char *dst, uint64 srcva, uint64 len)
     dst += n;
     srcva = va0 + PGSIZE;
   }
-  return 0;
+  return 0; */
+  return copyin_new(pagetable, dst, srcva, len);
 }
 
 // null-terminated string 即以'\0'结尾的字符串
@@ -475,7 +505,7 @@ copyin(pagetable_t pagetable, char *dst, uint64 srcva, uint64 len)
 int
 copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
 {
-  uint64 n, va0, pa0;
+  /* uint64 n, va0, pa0;
   int got_null = 0;
 
   while(got_null == 0 && max > 0){
@@ -508,7 +538,8 @@ copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
     return 0;
   } else {
     return -1;
-  }
+  } */
+  return copyinstr_new(pagetable, dst, srcva, max);
 }
 
 //done! 2026-1-30 first time
@@ -537,4 +568,51 @@ int axisz_pgtprint(pagetable_t pagetable, int depth) {
 int axisz_vmprint(pagetable_t pagetable){
   printf("page table %p\n",pagetable);
   return axisz_pgtprint(pagetable,0);
+}
+
+
+//====================lab3/task3====================
+// 将页面src中(start,start+sz)的pte复制到dst页面中
+// 以在lab3/task3中同一个进程的的用户页面和内核页面共持有一份存储在
+// 物理内存中的数据
+int axisz_kvmcopy_mapping(pagetable_t dst, pagetable_t src, uint64 start,
+                          uint64 sz) {
+  pte_t *pte;
+  uint64 i, pa;
+  // 为了避免重复映射故向上取整
+  for (i = PGROUNDUP(start); i < start + sz; i += PGSIZE) {
+    // 获取待映射页面的对应页表项
+    if ((pte = walk(src, i, 0)) == 0) {
+      panic("kvmcopy_mapping: pte should exist");
+    }
+    // 检验页表项是否存在，待映射的页面必须不能缺页
+    if ((*pte & PTE_V) == 0) {
+      panic("kvmcopy_mapping: page not present");
+    }
+    pa = PTE2PA(*pte);
+    // 因为RISC-V中内核是无法访问用户页面的，故要将PTE_U位置0
+    uint flags = PTE_FLAGS(*pte) & ~PTE_U;
+    // TODO: 出现remap错误，需要弄清
+    if (mappages(dst, i, PGSIZE, pa, flags) != 0) {
+      goto err;
+    }
+  }
+
+  return 0;
+err:
+  // 解除已经映射的页表项
+  uvmunmap(dst, PGROUNDUP(start), (i - PGROUNDUP(start)) / PGSIZE, 0);
+  return -1;
+}
+
+
+// 与uvmdealloc 类似用于将程序内存空间从oldsz变为newsz，但是不释放物理空间，实际的空间释放由uvmdealloc完成
+uint64 axisz_kvmdealloc(pagetable_t pagetable, uint64 oldsz, uint64 newsz) {
+  if (newsz >= oldsz)
+    return oldsz;
+  if (PGROUNDUP(newsz) < PGROUNDUP(oldsz)) {
+    uint64 npages = (PGROUNDUP(oldsz) - PGROUNDUP(newsz)) / PGSIZE;
+    uvmunmap(pagetable, PGROUNDUP(newsz), npages, 0);
+  }
+  return newsz;
 }

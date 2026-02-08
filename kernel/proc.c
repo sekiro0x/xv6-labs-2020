@@ -19,7 +19,7 @@ extern void forkret(void);
 static void wakeup1(struct proc *chan);
 static void freeproc(struct proc *p);
 
-extern char trampoline[]; // trampoline.S
+extern char trampoline[]; // trampoline.S 声明外部符号，用于链接器解析
 
 // initialize the proc table at boot time.
 void
@@ -31,6 +31,10 @@ procinit(void)
   for(p = proc; p < &proc[NPROC]; p++) {
       initlock(&p->lock, "proc");
 
+      /* 
+      ============lab3-task2==================
+      这里注释掉提前为每个进程分配内核栈的代码，因为task2中每个进程的内核页面在
+      进程创建时才分配，将内核栈的分配推迟到进程创建时allocproc
       // Allocate a page for the process's kernel stack.
       // Map it high in memory, followed by an invalid
       // guard page.
@@ -40,8 +44,9 @@ procinit(void)
       // p - proc 是 proc 数组的偏移量，用于计算进程的内核栈地址,一个进程需要
       // 分配两页，一页用作内核栈，一页用作guard page
       uint64 va = KSTACK((int) (p - proc));
+      // 原本在同一个共享内核页中(这个是为所有进程预分配内核栈的，要修改为创建进程是再分配)
       kvmmap(va, (uint64)pa, PGSIZE, PTE_R | PTE_W);
-      p->kstack = va;
+      p->kstack = va;  */// kernel stack 地址
   }
   kvminithart();
 }
@@ -108,6 +113,20 @@ allocproc(void)
 
 found:
   p->pid = allocpid();
+  
+  //==========lab3 task2==================
+  //为新建进程分配内核页表已经分配内核栈，并记录内核页表『根页表』的物理地址
+  p->axisz_kernel_pagetable = axisz_kvinit_newpgtbl();
+  
+  // 分配内核栈
+  char* pa = kalloc(); //分配一个物理页面存放内核栈
+  if (pa==0)
+    panic("kalloc");
+
+  uint64 va = KSTACK((int)(0)); // 获取栈映射到进程内核页面的虚拟地址
+  //进行栈虚拟地址与物理地址的映射，并设置页面权限为读写
+  kvmmap(p->axisz_kernel_pagetable, va, (uint64)pa, PGSIZE, PTE_R|PTE_W);
+  p->kstack = va; // 记录内核栈的虚拟地址
 
   // Allocate a trapframe page.
   if((p->trapframe = (struct trapframe *)kalloc()) == 0){
@@ -151,6 +170,23 @@ freeproc(struct proc *p)
   p->chan = 0;
   p->killed = 0;
   p->xstate = 0;
+  
+  //==============lab2/task2=================
+  //先释放已经分配的内核页面
+  void* kstack_pa = (void*) kvmpa(p->axisz_kernel_pagetable,p->kstack);
+  kfree(kstack_pa);
+  p->kstack = 0;
+
+  // 释放分配的内核页面
+  // TODO: 验证直接释放对应物理页面是否有问题，因为xv6没有实现引用计数
+  //  有引用计数的释放方法
+  axisz_free_kernelpgtbl(p->axisz_kernel_pagetable);
+  p->axisz_kernel_pagetable = 0;
+
+  // 测试：没有引用计数的释放方法，TODO：此种方法，无法确定内核页面占用的物理页表大小是多少
+  // 测试过了，使用此种方法，测试会卡死
+  // proc_freepagetable(p->axisz_kernel_pagetable, p->sz);
+  // p->axisz_kernel_pagetable = 0;
   p->state = UNUSED;
 }
 
@@ -222,6 +258,8 @@ userinit(void)
   // and data into it.
   uvminit(p->pagetable, initcode, sizeof(initcode));
   p->sz = PGSIZE;
+  // 同步修改内核页面映射
+  axisz_kvmcopy_mapping(p->axisz_kernel_pagetable,p->pagetable,0,p->sz);
 
   // prepare for the very first "return" from kernel to user.
   p->trapframe->epc = 0;      // user program counter
@@ -245,11 +283,23 @@ growproc(int n)
 
   sz = p->sz;
   if(n > 0){
-    if((sz = uvmalloc(p->pagetable, sz, sz + n)) == 0) {
+    uint64 newsz;
+    // 扩展物理内存
+    if((newsz = uvmalloc(p->pagetable, sz, sz + n)) == 0) {
       return -1;
     }
+    // 同时处理内核页面
+    if (axisz_kvmcopy_mapping(p->axisz_kernel_pagetable, p->pagetable, sz, n) !=0) {
+      uvmdealloc(p->pagetable, newsz, sz); // 释放已扩展的内存
+      return -1;
+    }
+    sz = newsz;
   } else if(n < 0){
+    uint64 oldsz = sz;
+    // 缩减物理内存
     sz = uvmdealloc(p->pagetable, sz, sz + n);
+    // 内核页面页对应缩小，但不释放物理内存，因为uvmdealloc已经释放了物理内存
+    sz = axisz_kvmdealloc(p->axisz_kernel_pagetable, oldsz, oldsz + n);
   }
   p->sz = sz;
   return 0;
@@ -270,7 +320,10 @@ fork(void)
   }
 
   // Copy user memory from parent to child.
-  if(uvmcopy(p->pagetable, np->pagetable, p->sz) < 0){
+  if (uvmcopy(p->pagetable, np->pagetable, p->sz) < 0 ||
+      axisz_kvmcopy_mapping(np->axisz_kernel_pagetable, np->pagetable, 0, p->sz) < 0) {
+    // 同时映射到进程的内核页面
+
     freeproc(np);
     release(&np->lock);
     return -1;
@@ -475,8 +528,14 @@ scheduler(void)
         // before jumping back to us.
         p->state = RUNNING;
         c->proc = p;
+        //=============lab3 task2=============
+        //将satp寄存器设置为要调度进程的内核页表,satp中只存高64-12位
+        w_satp(MAKE_SATP(p->axisz_kernel_pagetable));
+        sfence_vma(); // 刷新TLB
         swtch(&c->context, &p->context);
 
+        //调度完成后切换回全局内核页表
+        kvminithart();
         // Process is done running for now.
         // It should have changed its p->state before coming back.
         c->proc = 0;

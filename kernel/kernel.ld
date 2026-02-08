@@ -1,6 +1,15 @@
 OUTPUT_ARCH( "riscv" )
 ENTRY( _entry )
 
+/*
+ * The kernel.ld linker script is used to link the kernel.
+ * It specifies the layout of the kernel in memory, including
+ * the location of the text, rodata, data, and bss sections.
+ * It also specifies the location of the trampoline code, which
+ * is used to return from system calls.
+ * AI-Generate
+ */
+
 SECTIONS
 {
   /*
@@ -10,6 +19,8 @@ SECTIONS
   . = 0x80000000;
 
   .text : {
+    /*
+    */
     *(.text .text.*)
     . = ALIGN(0x1000);
     _trampoline = .;

@@ -8,7 +8,7 @@
 #include "buf.h"
 
 // Simple logging that allows concurrent FS system calls.
-//
+// 日志事务
 // A log transaction contains the updates of multiple FS system
 // calls. The logging system only commits when there are
 // no FS system calls active. Thus there is never
@@ -127,6 +127,7 @@ begin_op(void)
 {
   acquire(&log.lock);
   while(1){
+    //事务提交中，等待
     if(log.committing){
       sleep(&log, &log.lock);
     } else if(log.lh.n + (log.outstanding+1)*MAXOPBLOCKS > LOGSIZE){
