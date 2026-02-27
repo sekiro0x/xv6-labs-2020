@@ -50,6 +50,7 @@ static inline uint64
 r_sstatus()
 {
   uint64 x;
+  // volatile 关键字：告诉编译器，不要对这个变量进行优化
   asm volatile("csrr %0, sstatus" : "=r" (x) );
   return x;
 }
@@ -308,6 +309,14 @@ r_ra()
 {
   uint64 x;
   asm volatile("mv %0, ra" : "=r" (x) );
+  return x;
+}
+
+//=====================lab4 task2=============
+// get current process's frame pointer
+static inline uint64 r_fp() {
+  uint64 x;
+  asm volatile("mv %0, s0" : "=r"(x));
   return x;
 }
 

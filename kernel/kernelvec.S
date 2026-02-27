@@ -96,6 +96,7 @@ timervec:
         # scratch[32] : address of CLINT's MTIMECMP register.
         # scratch[40] : desired interval between interrupts.
         
+        # 交换前mscratch 指向scratch内存区域
         csrrw a0, mscratch, a0
         sd a1, 0(a0)
         sd a2, 8(a0)

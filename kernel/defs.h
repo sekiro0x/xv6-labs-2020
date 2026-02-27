@@ -80,6 +80,7 @@ int             pipewrite(struct pipe*, uint64, int);
 void            printf(char*, ...);
 void            panic(char*) __attribute__((noreturn));
 void            printfinit(void);
+void            axisz_backtrace(void);// lab4 task2 print caller link's caller's return addr
 
 // proc.c
 int             cpuid(void);
@@ -145,6 +146,8 @@ void            trapinit(void);
 void            trapinithart(void);
 extern struct spinlock tickslock;
 void            usertrapret(void);
+uint64          axisz_sigalarm(int ticks,void(*handler)());
+uint64          axisz_sigreturn();         
 
 // uart.c
 void            uartinit(void);

@@ -22,3 +22,7 @@ xv6.out*
 submissions/
 ph
 barrier
+.cache/
+.vscode/
+.clangd/
+__pycache__/

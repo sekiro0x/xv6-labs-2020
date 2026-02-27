@@ -8,11 +8,16 @@
 	# kernel.ld causes this to be aligned
         # to a page boundary.
         #
+        # 特殊段，由链接器脚本处理
 	.section trampsec
+#全局符号
 .globl trampoline
+# 入口点
 trampoline:
+# 16字节对齐
 .align 4
 .globl uservec
+# 进入内核的向量
 uservec:    
 	#
         # trap.c sets stvec to point here, so
@@ -28,6 +33,7 @@ uservec:
         # so that a0 is TRAPFRAME
         csrrw a0, sscratch, a0
 
+        # 上面已经说了，a0指向TRAPFRAM
         # save the user registers in TRAPFRAME
         sd ra, 40(a0)
         sd sp, 48(a0)
@@ -68,6 +74,7 @@ uservec:
         ld sp, 8(a0)
 
         # make tp hold the current hartid, from p->trapframe->kernel_hartid
+        # hartid 是硬件线程的id
         ld tp, 32(a0)
 
         # load the address of usertrap(), p->trapframe->kernel_trap
@@ -76,6 +83,7 @@ uservec:
         # restore kernel page table from p->trapframe->kernel_satp
         ld t1, 0(a0)
         csrw satp, t1
+        # 刷新TLB，确保页表更改生效
         sfence.vma zero, zero
 
         # a0 is no longer valid, since the kernel page
@@ -91,6 +99,7 @@ userret:
         # usertrapret() calls here.
         # a0: TRAPFRAME, in user page table.
         # a1: user page table, for satp.
+        # a0存放TREAPFRAME地址，a1存放用户页表基址
 
         # switch to the user page table.
         csrw satp, a1
@@ -133,7 +142,7 @@ userret:
         ld t5, 272(a0)
         ld t6, 280(a0)
 
-	# restore user a0, and save TRAPFRAME in sscratch
+        # 交换完毕后a0存放系统调用的返回值，sscratch存放trapframe的地址
         csrrw a0, sscratch, a0
         
         # return to user mode and user pc.

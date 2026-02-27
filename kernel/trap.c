@@ -38,6 +38,9 @@ usertrap(void)
 {
   int which_dev = 0;
 
+  // SSTATUS_SSP：表示前一个状态是 supervisor mode还是 user mode
+  // 0：user mode
+  // 1：supervisor mode
   if((r_sstatus() & SSTATUS_SPP) != 0)
     panic("usertrap: not from user mode");
 
@@ -62,13 +65,17 @@ usertrap(void)
 
     // an interrupt will change sstatus &c registers,
     // so don't enable until done with those registers.
+    // 开启中断
     intr_on();
 
     syscall();
   } else if((which_dev = devintr()) != 0){
+    // 异常或者设备中断
     // ok
   } else {
     printf("usertrap(): unexpected scause %p pid=%d\n", r_scause(), p->pid);
+    // rs_sepc()：表示触发异常的指令地址
+    // rs_stval()：表示触发异常的内存地址
     printf("            sepc=%p stval=%p\n", r_sepc(), r_stval());
     p->killed = 1;
   }
@@ -77,8 +84,17 @@ usertrap(void)
     exit(-1);
 
   // give up the CPU if this is a timer interrupt.
-  if(which_dev == 2)
-    yield();
+  if(which_dev == 2){
+    //===============lab4/task3====================
+    if(p->axisz_alarm_interval!=0&&--p->axisz_alarm_left_ticks<=0&&p->axisz_alarm_goingoff==0){
+      //设置了时钟&&时钟倒计时结束&&上一个时钟的回调函数结束
+      p->axisz_alarm_left_ticks = p->axisz_alarm_interval; // 重置倒计时 
+      *p->axisz_alarm_trapframe = *p->trapframe; // 保存时钟中断之前的trapframe
+      p->trapframe->epc = (uint64)p->axisz_alarm_handler; //返回用户空间时执行回调函数
+      p->axisz_alarm_goingoff = 1; //标记回调函数正在执行
+    }
+    yield();//时间到了，给对应进程
+  }
 
   usertrapret();
 }
@@ -96,6 +112,7 @@ usertrapret(void)
   // we're back in user space, where usertrap() is correct.
   intr_off();
 
+  // TRAAMPOLINE是物理地址，userverc-trampoline是计算偏移量
   // send syscalls, interrupts, and exceptions to trampoline.S
   w_stvec(TRAMPOLINE + (uservec - trampoline));
 
@@ -124,7 +141,10 @@ usertrapret(void)
   // jump to trampoline.S at the top of memory, which 
   // switches to the user page table, restores user registers,
   // and switches to user mode with sret.
+  // fn为userret的物理地址
   uint64 fn = TRAMPOLINE + (userret - trampoline);
+  // 将fn转换为指向特定函数类型的指针
+  // fn的两个参数分别存放在a0和a1寄存器中
   ((void (*)(uint64,uint64))fn)(TRAPFRAME, satp);
 }
 
@@ -178,6 +198,7 @@ devintr()
 {
   uint64 scause = r_scause();
 
+  // 外部中断
   if((scause & 0x8000000000000000L) &&
      (scause & 0xff) == 9){
     // this is a supervisor external interrupt, via PLIC.
@@ -201,6 +222,7 @@ devintr()
 
     return 1;
   } else if(scause == 0x8000000000000001L){
+    // 软件中断『即异常』
     // software interrupt from a machine-mode timer interrupt,
     // forwarded by timervec in kernelvec.S.
 
@@ -218,3 +240,18 @@ devintr()
   }
 }
 
+//==============lab4 task4=================
+//设置时钟相关的属性
+uint64 axisz_sigalarm(int ticks, void (*handler)()) { 
+  struct proc* p = myproc();
+  p->axisz_alarm_interval = ticks;
+  p->axisz_alarm_left_ticks = ticks;
+  p->axisz_alarm_handler = handler;
+  return 0; 
+}
+uint64 axisz_sigreturn() { 
+  struct proc* p = myproc();
+  *p->trapframe = *p->axisz_alarm_trapframe; // 恢复时钟中断之前的trapframe
+  p->axisz_alarm_goingoff = 0; //标记回调函数执行完毕
+  return 0; 
+}

@@ -108,7 +108,14 @@ found:
   p->pid = allocpid();
 
   // Allocate a trapframe page.
+  // 赋值为NULL时if成立，即分配失败
   if((p->trapframe = (struct trapframe *)kalloc()) == 0){
+    release(&p->lock);
+    return 0;
+  }
+  //============lab4/task3==============
+  //分配存储trapframe副本的页
+  if((p->axisz_alarm_trapframe = (struct trapframe *)kalloc())==0){
     release(&p->lock);
     return 0;
   }
@@ -126,7 +133,12 @@ found:
   memset(&p->context, 0, sizeof(p->context));
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
-
+  
+  //===================lab4/task3=============
+  p->axisz_alarm_interval = 0;
+  p->axisz_alarm_left_ticks = 0;
+  p->axisz_alarm_handler = 0;
+  p->axisz_alarm_goingoff = 0;
   return p;
 }
 
@@ -138,7 +150,10 @@ freeproc(struct proc *p)
 {
   if(p->trapframe)
     kfree((void*)p->trapframe);
+  if(p->axisz_alarm_trapframe)
+    kfree((void*)p->axisz_alarm_trapframe);
   p->trapframe = 0;
+  p->axisz_alarm_trapframe = 0;
   if(p->pagetable)
     proc_freepagetable(p->pagetable, p->sz);
   p->pagetable = 0;
@@ -149,6 +164,12 @@ freeproc(struct proc *p)
   p->chan = 0;
   p->killed = 0;
   p->xstate = 0;
+  
+  //==========lab4/task3========
+  p->axisz_alarm_interval = 0;
+  p->axisz_alarm_left_ticks = 0;
+  p->axisz_alarm_handler = 0;
+  p->axisz_alarm_goingoff = 0;
   p->state = UNUSED;
 }
 

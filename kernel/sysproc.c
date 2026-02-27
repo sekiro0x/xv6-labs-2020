@@ -57,6 +57,7 @@ sys_sleep(void)
 {
   int n;
   uint ticks0;
+  axisz_backtrace();
 
   if(argint(0, &n) < 0)
     return -1;
@@ -94,4 +95,22 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+//==================lab4 task3===============
+// 利用中断实现定时任务
+uint64 sys_sigalarm(void){
+  int ticks; //user space give ticks and handler function
+  uint64 fn;
+  if(argint(0, &ticks)<0){
+    return -1;
+  }
+  if(argaddr(1, &fn)<0){
+    return -1;
+  }
+  return axisz_sigalarm(ticks,(void(*))(fn));
+}
+
+uint64 sys_sigreturn(void){
+  return axisz_sigreturn();
 }

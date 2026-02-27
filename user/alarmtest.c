@@ -86,6 +86,7 @@ test1()
   j = 0;
   sigalarm(2, periodic);
   for(i = 0; i < 500000000; i++){
+    //执行10次
     if(count >= 10)
       break;
     foo(i, &j);
@@ -98,7 +99,7 @@ test1()
     // once possible source of errors is that the handler may
     // return somewhere other than where the timer interrupt
     // occurred; another is that that registers may not be
-    // restored correctly, causing i or j or the address ofj
+    // restored correctly, causing i or j or the address of j
     // to get an incorrect value.
     printf("\ntest1 failed: foo() executed fewer times than it was called\n");
   } else {
@@ -119,6 +120,7 @@ test2()
   if ((pid = fork()) < 0) {
     printf("test2: fork failed\n");
   }
+  // pid==0表示当前是父进程
   if (pid == 0) {
     count = 0;
     sigalarm(2, slow_handler);
@@ -134,6 +136,7 @@ test2()
     }
     exit(0);
   }
+  // return 0 表示fork成功『即当前进程有子进程』
   wait(&status);
   if (status == 0) {
     printf("test2 passed\n");

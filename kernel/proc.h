@@ -93,6 +93,12 @@ struct proc {
   int killed;                  // If non-zero, have been killed
   int xstate;                  // Exit status to be returned to parent's wait
   int pid;                     // Process ID
+  //=============lab4 task3==============
+  int axisz_alarm_interval;    //sigalarm 被调用的时间片间隔
+  int axisz_alarm_left_ticks;
+  void (*axisz_alarm_handler) ();    //sigalarm backcall function
+  int axisz_alarm_goingoff;    // 标记上一个回调函数是否执行完毕. 1表示正在执行，0表示执行完毕
+  struct trapframe *axisz_alarm_trapframe; //store process's status before time interrupt
 
   // these are private to the process, so p->lock need not be held.
   uint64 kstack;               // Virtual address of kernel stack

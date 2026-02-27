@@ -132,3 +132,17 @@ printfinit(void)
   initlock(&pr.lock, "pr");
   pr.locking = 1;
 }
+
+//=============lab4 task2===========
+// backtrace: print the caller link's each caller's frame pointer
+void axisz_backtrace() {
+  uint64 fp = r_fp();
+  printf("backtrace:\n");
+  // 向上回溯遍历的终止条件
+  while (PGROUNDDOWN(fp) != PGROUNDUP(fp)) {
+    // RISC-V的栈的地址是从高地址向低地址生长的
+    uint64 ra = *(uint64 *)(fp - 8);
+    printf("%p\n", ra);
+    fp = *(uint64 *)(fp - 16);
+  }
+}
