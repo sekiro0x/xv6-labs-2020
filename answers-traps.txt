@@ -1,0 +1,67 @@
+1. Which registers contain arguments to functions? For example, which register holds 13 in main's call to `printf`?
+    
+    ```nasm
+      printf("%d %d\n", f(8)+1, 13);
+      24:	4635                	li	a2,13
+      26:	45b1                	li	a1,12
+      28:	00000517          	auipc	a0,0x0
+      2c:	7b050513          	addi	a0,a0,1968 # 7d8 <malloc+0xea
+    ```
+    
+    > a0~a7; a2
+    > 
+    > 
+    > li a1,12 12是f(8)+1的值，编译器进行了优化，直接计算出结果
+    > `auipc a0,0x0` 功能：将20位立即数0x0左移动12位后与当前PC值相加，结果存入目标寄存器a0.
+    > `auipc`: add upper immediate to PC
+    > 
+2. Where is the call to function `f` in the assembly code for main? Where is the call to `g`? (Hint: the compiler may inline functions.)
+    
+    ```nasm
+    没有对应的f和g的调用汇编源码，因为f内联到main中，g内联到f中
+    ```
+    
+3. At what address is the function `printf` located?
+    
+    ```nasm
+      30:	00000097          	auipc	ra,0x0
+      34:	600080e7          	jalr	1536(ra) #630 <printf>
+    ```
+    
+    > `ra`=30H, 故printf地址为30H+600H=630H
+    > 
+4. What value is in the register `ra` just after the `jalr` to `printf` in main?
+    
+    > `jalr`指令的标准格式：`jalr rd, offset(rs1)` ，跳转到`rs1+offset`的位置，并将`jalr`指令的下一条指令的位置存储在`rd`中
+    > 
+    
+    ```nasm
+      30:	00000097          	auipc	ra,0x0
+      34:	600080e7          	jalr	1536(ra) # 630 <printf>
+    ```
+    
+    此处`rd`被省略了，`ra`是`rd`，故`ra=0x34+4=0x38`
+    
+5. Run the following code:
+    
+    ```c
+    unsigned int i = 0x00646c72;
+    printf("H%x Wo%s", 57616, &i);
+    ```
+    
+    What is the output? [Here's an ASCII table](http://web.cs.mun.ca/~michael/c/ascii-table.html) that maps bytes to characters.
+    
+    The output depends on the fact that RISC-V is little-endian. If RISC-V were instead big-endian, what would you set `i` to in order to yield the same output? Would you need to change `57616` to a different value?
+    
+    > output: Hello World
+    reason: 57616 = 0xello, 0x64=’d’, 0x6c=’l’, 0x72=’r’
+    陷阱😒: 无论采用大端还是小端，57616的16进制格式化输出都是0xello, 大端只会影响`i`的转换，要想得到同样的输出`i`改为：0x726c6400
+    > 
+6. In the following code, what is going to be printed after `'y='`? (note: the answer is not a specific value.) Why does this happen?
+    
+    ```c
+    	printf("x=%d y=%d", 3);
+    ```
+    
+    > y=的值取决于寄存器a2中存放的值
+    >
