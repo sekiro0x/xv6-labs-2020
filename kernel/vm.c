@@ -5,7 +5,8 @@
 #include "riscv.h"
 #include "defs.h"
 #include "fs.h"
-
+#include "spinlock.h"
+#include "proc.h"
 /*
  * the kernel's page table.
  */
@@ -287,6 +288,11 @@ freewalk(pagetable_t pagetable)
       pagetable[i] = 0;
     } else if(pte & PTE_V){
       panic("freewalk: leaf");
+      // continue;
+      // TODO: lab5/task3会报错
+      // uint64 pa = PTE2PA(pte);
+      // kfree((void*)pa);
+      // pagetable[i]=0;
     }
   }
   kfree((void*)pagetable);
@@ -318,9 +324,11 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
 
   for(i = 0; i < sz; i += PGSIZE){
     if((pte = walk(old, i, 0)) == 0)
-      panic("uvmcopy: pte should exist");
+      // panic("uvmcopy: pte should exist");
+      continue; // 页表项不存在默认懒加载分配页
     if((*pte & PTE_V) == 0)
-      panic("uvmcopy: page not present");
+      // panic("uvmcopy: page not present");
+      continue;
     pa = PTE2PA(*pte);
     flags = PTE_FLAGS(*pte);
     if((mem = kalloc()) == 0)
@@ -358,6 +366,11 @@ int
 copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
 {
   uint64 n, va0, pa0;
+  
+  // 如果要复制到惰性分配地址中则先创建物理分配，TODO：这不就是写时复制吗
+  if(tarnished_uvmshouldallocated(dstva)){
+    tarnished_lazyallocate(dstva);
+  }
 
   while(len > 0){
     va0 = PGROUNDDOWN(dstva);
@@ -383,6 +396,11 @@ int
 copyin(pagetable_t pagetable, char *dst, uint64 srcva, uint64 len)
 {
   uint64 n, va0, pa0;
+
+// 如果要复制到惰性分配地址中则先创建物理分配，TODO：这不就是写时复制吗
+  if(tarnished_uvmshouldallocated(srcva)){
+    tarnished_lazyallocate(srcva);
+  }
 
   while(len > 0){
     va0 = PGROUNDDOWN(srcva);
@@ -441,5 +459,49 @@ copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
     return 0;
   } else {
     return -1;
+  }
+}
+
+//=====================lab5/task3================
+// // 确保访问的x虚拟地址va是已经被lazy allocated的了
+// int tarnished_uvmshouldallocated(uint64 va) {
+//   struct proc *p = myproc();
+//   pte_t *pte;
+//   // 要确保va不在stack的guard page中
+//   // r_sp()保存的是栈顶地址，因为此时的va是引发page fault的地址
+//   // 故如果va==r_sp()则表示stack_overflow,因为引发异常的正是访问栈顶的地址
+//   return va < p->sz &&
+//          (PGROUNDDOWN(va) != r_sp())
+//          // va必须是没有分配的，故页表对应项有效位为0
+//          && (((pte = walk(p->pagetable, va, 0)) == 0) || ((*pte & PTE_V) == 0));
+// }
+
+// whether a page is previously lazy-allocated and needed to be touched before use.
+int tarnished_uvmshouldallocated(uint64 va) {
+  pte_t *pte;
+  struct proc *p = myproc();
+  
+  return va < p->sz // within size of memory for the process
+    && PGROUNDDOWN(va) != r_sp() // not accessing stack guard page (it shouldn't be mapped)
+    && (((pte = walk(p->pagetable, va, 0))==0) || ((*pte & PTE_V)==0)); // page table entry does not exist
+}
+
+
+// // lazy 分配的地址给分配物理内存
+void tarnished_lazyallocate(uint64 va) {
+  struct proc *p = myproc();
+  char *pa = kalloc();
+  if (pa != 0) {
+    memset(pa, 0, PGSIZE);
+    // 必须取va的下界，否则会panic，如va在页中间，则last会导致惰性分配两页
+    if (mappages(p->pagetable, PGROUNDDOWN(va), PGSIZE, (uint64)pa,
+                 PTE_R | PTE_W | PTE_X | PTE_U) != 0) {
+      printf("lazy alloc: fail to map page\n");
+      kfree(pa);
+      p->killed = 1;
+    }
+  }else{
+    printf("lazy alloc: out of memory\n");
+    p->killed = 1;
   }
 }

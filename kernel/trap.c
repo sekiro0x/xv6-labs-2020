@@ -69,27 +69,17 @@ usertrap(void)
     // ok
     // 因为惰性分配而造成的缺页异常，load data和store data时
     // 因为对应虚拟地址映射的页表项无效故会引发page fault
-  } else if (r_scause()==13||r_scause()==15){
-    uint64 fault_vaddr = r_stval(); // 获取引发缺页异常的虚拟地址
-    char* pa = 0;//分配的物理地址
-    //判断fault_vaddr 是否在进程栈空间中，且判断是否是在惰性分配的地址范围内
-    //栈是向下增长的，因为惰性分配的是堆空间，故要确保fault_vaddr不是栈中的地址
-    if(PGROUNDUP(p->trapframe->sp)-1<fault_vaddr && fault_vaddr < p->sz &&(pa = kalloc())!=0){
-      memset(pa,0,PGSIZE); // 初始化分配的内存
-      // 物理内存映射
-      if(mappages(p->pagetable, PGROUNDDOWN(fault_vaddr),PGSIZE,(uint64)pa, PTE_R|PTE_W|PTE_X|PTE_U)!=0){
-        printf("lazy alloc: failed to map page\n");
-        kfree(pa);
-        p->killed = 1;
-      }
+  }  else {
+    uint64 va = r_stval();
+    if((r_scause() == 13 || r_scause() == 15) && tarnished_uvmshouldallocated(va)){ // 缺页异常，并且发生异常的地址进行过懒分配
+      tarnished_lazyallocate(va); // 分配物理内存，并在页表创建映射
+    } else { // 如果不是缺页异常，或者是在非懒加载地址上发生缺页异常，则抛出错误并杀死进程
+      printf("usertrap(): unexpected scause %p pid=%d\n", r_scause(), p->pid);
+      printf("            sepc=%p stval=%p\n", r_sepc(), r_stval());
+      p->killed = 1;
     }
-    
   }
-  else {
-    printf("usertrap(): unexpected scause %p pid=%d\n", r_scause(), p->pid);
-    printf("            sepc=%p stval=%p\n", r_sepc(), r_stval());
-    p->killed = 1;
-  }
+  
 
   if(p->killed)
     exit(-1);
