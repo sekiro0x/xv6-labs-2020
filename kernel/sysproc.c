@@ -47,8 +47,19 @@ sys_sbrk(void)
   if(argint(0, &n) < 0)
     return -1;
   addr = myproc()->sz;
-  if(growproc(n) < 0)
+  // 惰性分配
+  /*  if(growproc(n) < 0)
+     return -1; */
+  struct proc *p = myproc();
+  // 登记要分配的内存，此时对应pagetable中对应表项是无效的
+  if (n > 0) {
+    p->sz += n;
+  } else if (p->sz + n > 0) {
+    // 回收则是真实回收
+    p->sz = uvmdealloc(p->pagetable, p->sz, p->sz + n);
+  } else
     return -1;
+
   return addr;
 }
 
