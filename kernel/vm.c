@@ -5,7 +5,8 @@
 #include "riscv.h"
 #include "defs.h"
 #include "fs.h"
-
+#include "spinlock.h"
+#include "proc.h"
 /*
  * the kernel's page table.
  */
@@ -305,32 +306,42 @@ uvmfree(pagetable_t pagetable, uint64 sz)
 // physical memory.
 // returns 0 on success, -1 on failure.
 // frees any allocated pages on failure.
-int
-uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
-{
+int uvmcopy(pagetable_t old, pagetable_t new, uint64 sz) {
+  //=============lab6==========
+  // 采用COW，只增加引用计数，不采取实际物理页面分配
   pte_t *pte;
   uint64 pa, i;
   uint flags;
-  char *mem;
+  // char *mem;
 
-  for(i = 0; i < sz; i += PGSIZE){
-    if((pte = walk(old, i, 0)) == 0)
+  for (i = 0; i < sz; i += PGSIZE) {
+    if ((pte = walk(old, i, 0)) == 0)
       panic("uvmcopy: pte should exist");
-    if((*pte & PTE_V) == 0)
+    if ((*pte & PTE_V) == 0)
       panic("uvmcopy: page not present");
     pa = PTE2PA(*pte);
+    //=========lab6========
+    if ((*pte) & PTE_W) {
+      *pte = (*pte&~PTE_W)|PTE_COW;
+    }
     flags = PTE_FLAGS(*pte);
-    if((mem = kalloc()) == 0)
-      goto err;
-    memmove(mem, (char*)pa, PGSIZE);
-    if(mappages(new, i, PGSIZE, (uint64)mem, flags) != 0){
-      kfree(mem);
+    // 将父进程的页表复制到子进程中并将对应物理页面的refcount+1
+
+    if (mappages(new, i, PGSIZE, (uint64)pa, flags) != 0) {
+      // kfree(mem);
       goto err;
     }
+    //虽然是只读页面，不是COW设置的只读，但引用计数也要加1
+    //TODO: 为了在kfree中判断是否要对其进行释放
+    tarnished_incrementref(pa); // refcount+1
+
   }
   return 0;
 
- err:
+err:
+  // =======lab6====
+  // 这里不能选择直接释物理内存 ? yes
+  // 因为最后调用kfree也是要根据refcount判定释放
   uvmunmap(new, 0, i / PGSIZE, 1);
   return -1;
 }
@@ -351,18 +362,19 @@ uvmclear(pagetable_t pagetable, uint64 va)
 // Copy from kernel to user.
 // Copy len bytes from src to virtual address dstva in a given page table.
 // Return 0 on success, -1 on error.
-int
-copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
-{
+int copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len) {
   uint64 n, va0, pa0;
 
-  while(len > 0){
+  while (len > 0) {
+    // 因为copyout/copyin是软件实现复制，故在这里判断一下是否需要进行写时复制
+    if (tarnished_checkiscow(dstva))
+      tarnished_uvmcow(dstva);
     va0 = PGROUNDDOWN(dstva);
     pa0 = walkaddr(pagetable, va0);
-    if(pa0 == 0)
+    if (pa0 == 0)
       return -1;
     n = PGSIZE - (dstva - va0);
-    if(n > len)
+    if (n > len)
       n = len;
     memmove((void *)(pa0 + (dstva - va0)), src, n);
 
@@ -440,3 +452,48 @@ copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
     return -1;
   }
 }
+
+
+//===================lab6==================
+//引用计数相关逻辑
+/*target:
+1. COW时refcount+1，即将两个页表的各自对应的页表项映射到同一个物理页面
+*/
+
+// 判断是否是由cow引发的异常
+int tarnished_checkiscow(uint64 va) {
+  struct proc *p = myproc();
+  // 错误修改，TODO：要先判断va不能越界才是有效虚拟地址，故才能使用walk
+  pte_t *pte;
+  // 地址是否有效 && 地址是否被映射 && 是否是写时复制引发的异常
+  return va < p->sz && ((pte = walk(p->pagetable, va, 0)) != 0) &&
+         (*pte & PTE_V) && (*pte & PTE_COW);
+}
+
+// 实现COW
+int tarnished_uvmcow(uint64 va) {
+   struct proc *p = myproc();
+   pte_t *pte = walk(p->pagetable, va, 0);
+   if (pte == 0)
+     panic("uvmcow: walk");
+
+   // uint64 pa = PTE2PA((uint64)pte);
+   // 取pte的内容啊！！！
+   uint64 pa = PTE2PA(*pte);
+   uint64 new = (uint64)tarnished_cow_derefcount(pa);
+   if(new==0){
+     //内存不足
+     return -1;
+   }
+   // *pte &= ~PTE_COW;
+   // *pte |= PTE_W;
+   uint64 flags = (PTE_FLAGS(*pte)|PTE_W)&~PTE_COW;
+   //在建立新映射之前要先删除旧的映射
+   uvmunmap(p->pagetable,PGROUNDDOWN(va),1,0);
+   //添加COW分配页面的映射
+   //只映射一页
+   if (mappages(p->pagetable, PGROUNDDOWN(va), PGSIZE, new, flags) != 0) {
+     panic("cow fail: can't not map\n");
+   }
+   return 0;
+ } 
