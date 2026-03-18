@@ -218,6 +218,7 @@ userinit(void)
   
   // allocate one user page and copy init's instructions
   // and data into it.
+  // 将
   uvminit(p->pagetable, initcode, sizeof(initcode));
   p->sz = PGSIZE;
 

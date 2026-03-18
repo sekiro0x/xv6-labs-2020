@@ -7,6 +7,8 @@
 
 .globl swtch
 swtch:
+        // 保存前一个进程『被换下的进程』的上下文，到oldcontext中
+        //上下文是该进程用到的一些寄存器
         sd ra, 0(a0)
         sd sp, 8(a0)
         sd s0, 16(a0)
@@ -22,6 +24,7 @@ swtch:
         sd s10, 96(a0)
         sd s11, 104(a0)
 
+        //将将要调度的进程的上下newcontext问写入对应寄存器中
         ld ra, 0(a1)
         ld sp, 8(a1)
         ld s0, 16(a1)

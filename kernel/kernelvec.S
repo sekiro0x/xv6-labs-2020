@@ -4,9 +4,10 @@
         #
         # push all registers, call kerneltrap(), restore, return.
         #
+        # .align 4要去指令在内存中以4字节对齐
 .globl kerneltrap
 .globl kernelvec
-.align 4
+.align 4 
 kernelvec:
         // make room to save registers.
         addi sp, sp, -256
@@ -96,8 +97,10 @@ timervec:
         # scratch[24] : address of CLINT's MTIMECMP register.
         # scratch[32] : desired interval between interrupts.
         
+        # 保存的a1，a2，a3的内容是未知的，因为要用这些寄存器故要保存下来
+
         csrrw a0, mscratch, a0
-        sd a1, 0(a0)
+        sd a1, 0(a0) #将a1,a2,a3保存到scratch[0]，scratch[1],scratch[2]
         sd a2, 8(a0)
         sd a3, 16(a0)
 
@@ -107,15 +110,18 @@ timervec:
         ld a2, 32(a0) # interval
         ld a3, 0(a1)
         add a3, a3, a2
-        sd a3, 0(a1)
+        sd a3, 0(a1) # 将下次中断时间保存到CLINT_MTIMECMP(hart)寄存器中
 
         # raise a supervisor software interrupt.
 	li a1, 2
+        # sip寄存器记录是否还有未处理的中断
         csrw sip, a1
 
         ld a3, 16(a0)
         ld a2, 8(a0)
         ld a1, 0(a0)
         csrrw a0, mscratch, a0
-
+        #由于设置了软中断，故mret后由M返回到S模式然后马上检测到软中断
+        #故虽然时钟中断只能在M模式下处理，但是可以将其转换为软中断
+        #在S模式下处理
         mret
